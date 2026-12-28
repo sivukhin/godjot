@@ -118,6 +118,44 @@ func TestDjotDocExample(t *testing.T) {
 	}
 }
 
+func TestThematicBreakBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			"after a list separated by a blank line",
+			"- a\n\n---\n\nb",
+			"<ul>\n<li>\na\n</li>\n</ul>\n<hr>\n<p>b</p>\n",
+		},
+		{
+			"immediately after a list",
+			"- a\n---\nb",
+			"<ul>\n<li>\na\n</li>\n</ul>\n<hr>\n<p>b</p>\n",
+		},
+		{
+			"immediately after a heading",
+			"# Title\n---",
+			"<section id=\"Title\">\n<h1>Title</h1>\n<hr>\n</section>\n",
+		},
+		{
+			"indented inside a list item",
+			"- a\n\n  ***",
+			"<ul>\n<li>\n<p>a</p>\n<hr>\n</li>\n</ul>\n",
+		},
+		{
+			"inside a new quote",
+			"> ---",
+			"<blockquote>\n<hr>\n</blockquote>\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, printDjot(tc.input))
+		})
+	}
+}
+
 func TestRawInlineFormat(t *testing.T) {
 	result := printDjot("a`hello`{=latex}b `<b>raw</b>`{=html} `<b>code</b>`")
 	require.Equal(t, "<p>ab <b>raw</b> <code>&lt;b&gt;code&lt;/b&gt;</code></p>\n", result)

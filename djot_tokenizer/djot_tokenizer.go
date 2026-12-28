@@ -305,15 +305,14 @@ func BuildDjotTokens(document []byte) tokenizer.TokenList[DjotToken] {
 			lastBlock = blockTokens[len(blockTokens)-1]
 			lastBlockType = lastBlock.Type
 
-			// Check if thematic break finishes the line
-			if thematicBreak, next, ok := MatchBlockToken(reader, state, ThematicBreakToken); ok {
-				finalTokens = append(finalTokens, tokenizer.Token[DjotToken]{
-					Type:  ThematicBreakToken,
-					Start: thematicBreak.Start,
-					End:   thematicBreak.End,
-				})
-				state = next
-				continue blockParsingLoop
+			if thematicBreak, _, ok := MatchBlockToken(reader, state, ThematicBreakToken); ok {
+				// Finish preceding text and close containers that this line no longer
+				// continues. Keep containers opened on this line, as in "> ---".
+				if lastBlock.Start < lineStart {
+					closeBlockLevelsUntil(thematicBreak.Start, thematicBreak.Start, resetBlockAt)
+				}
+				finalTokens = append(finalTokens, thematicBreak)
+				break blockParsingLoop
 			}
 
 			// Calculate potential reset level for list items due to indentation

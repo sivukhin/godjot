@@ -488,7 +488,12 @@ func buildDjotAst(
 						}
 					}
 				}
-				if columns != len(activeTableProps.Alignments) {
+				// A blank line ends the table. Adjacent rows can have different widths.
+				if activeTableProps.Alignments == nil || bytes.ContainsRune(document[list[i-1].End:openToken.Start], '\n') {
+					if len(groupElements) > 0 && groupElements[len(groupElements)-1].Type.IsList() {
+						groupElementsPop[i] = 1
+						groupElements = groupElements[:len(groupElements)-1]
+					}
 					groupElementsInsert[i] = &TreeNode[DjotNode]{Type: TableNode}
 					activeTableProps = TableProps{TableIndex: i, IsHeader: false, Alignments: make([]string, columns)}
 				}
@@ -497,7 +502,7 @@ func buildDjotAst(
 
 					headerActiveTableProps := activeTableProps
 					headerActiveTableProps.IsHeader = true
-					if previous >= 0 {
+					if previous >= activeTableProps.TableIndex {
 						assignedTableProps[previous] = headerActiveTableProps
 					}
 					assignedTableProps[i] = TableProps{Ignore: true}
@@ -571,6 +576,7 @@ func buildDjotAst(
 	nodes := make([]TreeNode[DjotNode], 0)
 	groups := []*[]TreeNode[DjotNode]{&nodes}
 	nodesRef := &nodes
+	var tableRows *[]TreeNode[DjotNode]
 	isSparseList, insertedNodeType := false, DjotNode(0)
 	tableCellId := 0
 	{
@@ -600,8 +606,14 @@ func buildDjotAst(
 				insertedNodeType = insert.Type
 
 				*nodesRef = append(*nodesRef, *insert)
-				nodesRef = &(*nodesRef)[len(*nodesRef)-1].Children
-				groups = append(groups, nodesRef)
+				children := &(*nodesRef)[len(*nodesRef)-1].Children
+				if insert.Type == TableNode {
+					// Only rows belong to the table. Leave the enclosing group active.
+					tableRows = children
+				} else {
+					nodesRef = children
+					groups = append(groups, nodesRef)
+				}
 			}
 
 			switch openToken.Type {
@@ -932,7 +944,7 @@ func buildDjotAst(
 				})
 			case djot_tokenizer.PipeTableBlock:
 				if !assignedTableProps[i].Ignore {
-					*nodesRef = append(*nodesRef, TreeNode[DjotNode]{
+					*tableRows = append(*tableRows, TreeNode[DjotNode]{
 						Type:     TableRowNode,
 						Children: buildDjotAst(document, context, DjotLocalContext{TextNode: true, TableNode: true, TableProps: assignedTableProps[i]}, trimPadding(document, list[i+1:i+openToken.JumpToPair])),
 					})

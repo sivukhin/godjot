@@ -29,6 +29,17 @@ func printDjot(text string) string {
 const examplesDir = "examples"
 
 func TestDownloadExample(t *testing.T) {
+	response, err := http.Get("https://raw.githubusercontent.com/jgm/djot/main/doc/syntax.html")
+	require.NoError(t, err)
+	defer response.Body.Close()
+	require.Equal(t, http.StatusOK, response.StatusCode)
+	docBytes, err := io.ReadAll(response.Body)
+	require.NoError(t, err)
+	writeDocExamples(t, examplesDir, docBytes)
+}
+
+func writeDocExamples(t *testing.T, dir string, docBytes []byte) {
+	t.Helper()
 	normalize := func(line string) string {
 		line = strings.Trim(line, "\r\n\t")
 		line = strings.TrimPrefix(line, "<pre><code>")
@@ -36,10 +47,6 @@ func TestDownloadExample(t *testing.T) {
 		return line
 	}
 
-	response, err := http.Get("https://raw.githubusercontent.com/jgm/djot/main/doc/syntax.html")
-	require.Nil(t, err)
-	docBytes, err := io.ReadAll(response.Body)
-	require.Nil(t, err)
 	var (
 		djotStartToken = []byte(`<div class="djot">`)
 		htmlStartToken = []byte(`<div class="html">`)
@@ -61,10 +68,12 @@ func TestDownloadExample(t *testing.T) {
 		htmlExample := html.UnescapeString(normalize(string(docBytes[htmlStart+len(htmlStartToken) : htmlEnd])))
 		docBytes = docBytes[htmlEnd+len(endToken):]
 
-		// Ignore 64th example because it's not self-contained and requires additional definition of table
-		if example != 64 {
-			require.Nil(t, os.WriteFile(path.Join(examplesDir, fmt.Sprintf("%02d.html", example)), []byte(htmlExample), 0660))
-			require.Nil(t, os.WriteFile(path.Join(examplesDir, fmt.Sprintf("%02d.djot", example)), []byte(djotExample), 0660))
+		// The standalone caption depends on the table in the preceding example.
+		// Its position changes when the manual gains examples.
+		standaloneCaption := strings.HasPrefix(djotExample, "^ ") && htmlExample == ""
+		if !standaloneCaption {
+			require.NoError(t, os.WriteFile(path.Join(dir, fmt.Sprintf("%02d.html", example)), []byte(htmlExample), 0660))
+			require.NoError(t, os.WriteFile(path.Join(dir, fmt.Sprintf("%02d.djot", example)), []byte(djotExample), 0660))
 		}
 		example++
 	}
@@ -140,4 +149,27 @@ func TestManualExamples(t *testing.T) {
 		result := printDjot(`![img](link){key="value"}`)
 		t.Log(result)
 	})
+}
+
+func TestWriteDocExamples(t *testing.T) {
+	const pair = `<div class="djot"><pre><code>%s</code></pre></div>
+<div class="html"><pre><code>%s</code></pre></div>`
+	doc := fmt.Sprintf(pair, "| cell |", "&lt;table&gt;...&lt;/table&gt;") +
+		fmt.Sprintf(pair, "^ A caption", "") +
+		fmt.Sprintf(pair, "[ref]: https://example.org", "")
+	dir := t.TempDir()
+	writeDocExamples(t, dir, []byte(doc))
+
+	require.NoFileExists(t, path.Join(dir, "01.djot"))
+	require.NoFileExists(t, path.Join(dir, "01.html"))
+	for name, want := range map[string]string{
+		"00.djot": "| cell |",
+		"00.html": "<table>...</table>",
+		"02.djot": "[ref]: https://example.org",
+		"02.html": "",
+	} {
+		got, err := os.ReadFile(path.Join(dir, name))
+		require.NoError(t, err)
+		require.Equal(t, want, string(got))
+	}
 }
